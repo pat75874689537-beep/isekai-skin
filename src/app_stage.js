@@ -82,11 +82,13 @@ function cleanAttach(s){
   return out;
 }
 function loadLocal(){
-  try{
-    const d = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-    if(!d) return;
+  try{ const d = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); if(d) applySaved(d); }catch(e){}
+}
+// ใส่งานที่บันทึกไว้ (จากในเครื่อง หรือจากไฟล์โปรเจกต์) — ตรวจ/กรองทุกค่าก่อนใช้ เหมือนกันทั้งสองทาง
+function applySaved(d){
+  {
     if(Array.isArray(d.skins)) state.skins = d.skins.filter(s => s && typeof s.dataUrl === 'string' && s.dataUrl.startsWith('data:image/png') && s.px > 0);
-    state.skins.forEach(s => { if(s.bb && s.bb.bones) sanitizeBones(s.bb.bones); delete s.fx; if(!/\p{L}/u.test(s.name || '')) s.name = ''; s.attach = cleanAttach(s);
+    state.skins.forEach(s => { if(s.bb){ s.bb = cleanStoredBB(s.bb); if(!s.bb){ s.bbName = ''; } } delete s.fx; if(!/\p{L}/u.test(s.name || '')) s.name = ''; s.attach = cleanAttach(s);
       if(s.special && s.parts && s.parts.body === false && s.parts.arms === false && s.parts.legs === false && !s.partsByUser) s.parts = undefined;   // v29: ส่วนที่ระบบเคยปิดเอง เปิดคืน
       s.jacketHead = s.jacketHead === true; s.adj = cleanAdj(s);
       s.kind = s.kind === 'outfit' ? 'outfit' : 'skin'; s.kindByUser = s.kindByUser === true;   // สกินจากรุ่นก่อน v34 = สกิน (ไม่เปลี่ยนผลเดิม)
@@ -102,7 +104,21 @@ function loadLocal(){
     $('nsIn').value = state.ns;
     // เลขไอเทมประจำสกิน (ไม่เปลี่ยนตามลำดับ ลบสกินอื่นแล้วไอดีไม่เลื่อน) — สกินที่จำไว้จากรุ่นก่อนใช้ลำดับเดิม = ไอดีเดิม
     state.skins.forEach((s, i) => { if(!(Number.isInteger(s.k) && s.k > 0 && s.k < 10000)) s.k = i + 1; });
-  }catch(e){}
+    // ไอดีสกิน (ใช้เลือก/ลองชุด) ต้องเป็นข้อความสั้นๆ ไม่ซ้ำ • ค่าที่ไม่ใช่ข้อความ/ตัวเลขทิ้งให้หมด
+    const seenId = new Set();
+    state.skins.forEach(s => { if(typeof s.id !== 'string' || !/^[\w.-]{1,40}$/.test(s.id) || seenId.has(s.id)) s.id = Date.now() + '_' + Math.random().toString(36).slice(2,7); seenId.add(s.id);
+      s.name = cleanName(s.name || ''); if(!['auto','slim','classic'].includes(s.model)) s.model = 'auto';
+      // ค่าที่แสดงบนหน้าเว็บ/ใช้คำนวณ: บังคับชนิดให้ถูก (ไฟล์โปรเจกต์อาจถูกแก้มา)
+      s.px = Math.floor(+s.px) || 64; s.pxH = Number.isFinite(+s.pxH) && +s.pxH > 0 ? Math.floor(+s.pxH) : undefined;
+      s.bbName = typeof s.bbName === 'string' ? s.bbName.slice(0, 120) : '';
+      s.has = Object.fromEntries(Object.keys(REG).map(k => [k, !!(s.has && s.has[k] === true)]));
+      if(!['', 'floating', 'partial', 'unused', undefined].includes(s.special)) s.special = undefined;
+      s.extra = Number.isFinite(+s.extra) ? +s.extra : 0; s.slimAuto = s.slimAuto === true;
+      if(s.parts && typeof s.parts === 'object') s.parts = Object.fromEntries(['body','arms','legs'].filter(k => typeof s.parts[k] === 'boolean').map(k => [k, s.parts[k]])); else s.parts = undefined;
+      delete s.holes; delete s.holesFor;                       // คำนวณรูโปร่งใสใหม่จากรูปจริงเสมอ
+      if(typeof s.pcSel !== 'string') delete s.pcSel; s.pcAdvOpen = s.pcAdvOpen === true; s.partsByUser = s.partsByUser === true;
+      s.phys = cleanPhys(s); cleanGlow(s); s.rev = 0; });   // v38: ฟิสิกส์ / เรืองแสง
+  }
 }
 
 /* =====================================================================
@@ -602,6 +618,48 @@ async function addFiles(files){
 }
 // ทำให้ชื่อ bone ไม่ซ้ำกันแบบไม่สนตัวพิมพ์เล็ก/ใหญ่ (เกมมองว่า Hair กับ hair คือชื่อเดียวกัน)
 // แก้ parent ที่อ้างชื่อเก่าให้ตามด้วย • ใช้ทั้งตอนใส่ .bbmodel และตอนโหลดสกินที่จำไว้ในเครื่อง
+// v37: โครงโมเดลที่จำไว้/มาจากไฟล์โปรเจกต์ → สร้างใหม่เฉพาะช่องที่รู้จัก ตัวเลขต้องเป็นตัวเลขจริง (กันไฟล์ถูกแก้ให้แอดออนพัง)
+function cleanStoredBB(bb){
+  const fin = x => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e5;
+  const v = (a, n) => Array.isArray(a) && a.length === n && a.every(fin) ? a.slice() : null;
+  if(!bb || !Array.isArray(bb.bones) || bb.bones.length > 2000) return null;
+  const tw = bb.texW, th = bb.texH;
+  if(!(fin(tw) && fin(th) && tw > 0 && th > 0 && tw <= 8192 && th <= 8192)) return null;
+  const bones = [];
+  for(const b of bb.bones){
+    if(!b || typeof b.name !== 'string' || !/^[A-Za-z0-9_]{1,48}$/.test(b.name)) return null;
+    const pv = v(b.pivot, 3); if(!pv) return null;
+    const nb = { name: b.name, pivot: pv };
+    if(typeof b.parent === 'string' && /^[A-Za-z0-9_]{1,48}$/.test(b.parent)) nb.parent = b.parent;
+    if(b.rotation){ const r = v(b.rotation, 3); if(!r) return null; nb.rotation = r; }
+    if(Array.isArray(b.cubes)){
+      nb.cubes = [];
+      for(const c of b.cubes){
+        const o = v(c && c.origin, 3), sz = v(c && c.size, 3); if(!o || !sz) return null;
+        const nc = { origin: o, size: sz };
+        if(Array.isArray(c.uv)){ const u = v(c.uv, 2); if(!u) return null; nc.uv = u; }
+        else if(c.uv && typeof c.uv === 'object'){
+          nc.uv = {};
+          for(const side of ['north','south','east','west','up','down']) if(c.uv[side]){
+            const a = v(c.uv[side].uv, 2), z = v(c.uv[side].uv_size, 2); if(!a || !z) return null; nc.uv[side] = { uv: a, uv_size: z }; }
+        } else return null;
+        if(c.inflate !== undefined){ if(!fin(c.inflate)) return null; nc.inflate = c.inflate; }
+        if(c.mirror === true) nc.mirror = true;
+        if(c.rotation){ const r = v(c.rotation, 3), q = v(c.pivot, 3); if(!r || !q) return null; nc.rotation = r; nc.pivot = q; }
+        nb.cubes.push(nc);
+      }
+    }
+    if(b.poly_mesh){
+      const m = b.poly_mesh, ok3 = a => Array.isArray(a) && a.length < 200000 && a.every(x => v(x, 3)), ok2 = a => Array.isArray(a) && a.length < 200000 && a.every(x => v(x, 2));
+      if(!ok3(m.positions) || !ok3(m.normals) || !ok2(m.uvs) || !Array.isArray(m.polys)) return null;
+      const P = m.positions.length, N = m.normals.length, U = m.uvs.length, idx = (x, n) => Number.isInteger(x) && x >= 0 && x < n;
+      if(!m.polys.every(pl => Array.isArray(pl) && (pl.length === 3 || pl.length === 4) && pl.every(t => Array.isArray(t) && t.length === 3 && idx(t[0], P) && idx(t[1], N) && idx(t[2], U)))) return null;
+      nb.poly_mesh = { normalized_uvs: m.normalized_uvs === true, positions: m.positions.map(x => x.slice()), normals: m.normals.map(x => x.slice()), uvs: m.uvs.map(x => x.slice()), polys: m.polys.map(pl => pl.map(t => t.slice())) };
+    }
+    bones.push(nb);
+  }
+  return { bones: sanitizeBones(bones), texW: tw, texH: th };
+}
 function sanitizeBones(bones){
   if(!Array.isArray(bones)) return [];
   const seen = new Set(), rename = new Map();
@@ -778,6 +836,7 @@ function addGeo(geo, mat){
     const pp = hasPar ? objs[b.parent].userData.pivot : [0,0,0];
     g.position.set(b.pivot[0]-pp[0], b.pivot[1]-pp[1], b.pivot[2]-pp[2]);
     if(b.rotation) setRot(g, b.rotation);
+    if(geo.scale && geo.scale[b.name]) g.scale.set(...geo.scale[b.name]);   // v38: ปรับขนาดส่วน (ขยายจากจุดหมุน แบบเดียวกับในเกม)
     par.add(g);
     for(const c of (b.cubes || [])){
       if(c.rotation){ // ชิ้นที่หมุนเอง: กลุ่มย่อยที่จุดหมุนของชิ้น
@@ -806,7 +865,7 @@ function texOf(src){
 async function buildPreview(s){
   if(!initViewer()) return;
   const geo = geometryOf(s);                              // สกินเปล่า: โมเดลหลักอย่างเดียว
-  if(V.outer){ V.scene.remove(V.outer); V.outer.traverse(o => { if(o.geometry) o.geometry.dispose(); if(o.material){ if(o.material.map && !(V.tc && o.material.map === V.tc.tex)) o.material.map.dispose(); o.material.dispose(); } }); }
+  if(V.outer){ V.scene.remove(V.outer); V.outer.traverse(o => { if(o.geometry) o.geometry.dispose(); if(o.material){ const ud = o.material.userData; if(ud.nightMap) ud.nightMap.dispose(); if(o.material.map && !(V.tc && o.material.map === V.tc.tex)) o.material.map.dispose(); o.material.dispose(); } }); }
   V.list = [];
   const mat = new THREE.MeshBasicMaterial({ map: skinTex(s.dataUrl), alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true });
   const gmat = new THREE.MeshBasicMaterial({ color: 0x8c93a8, side: THREE.DoubleSide, vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
@@ -814,6 +873,9 @@ async function buildPreview(s){
   V.root = new THREE.Group(); V.root.scale.set(1, 1, -1);
   const outer = new THREE.Group(); outer.add(V.root); outer.position.y = -13; V.scene.add(outer); V.outer = outer;
   addGeo(geo, mat);
+  // v38: ชิ้นฟิสิกส์ — ฟังก์ชันจากสูตรเดียวกับ Molang ในไฟล์
+  V.physFn = {}; for(const f of (geo.phys || [])) V.physFn[f.bone] = physExpr(f).map(e => e.f);
+  if(s.glow) glowNightTex(s, mat, outer);
   // v36: กล้องพอดีโมเดล — โมเดลสูง/กว้างกว่าคนปกติ (เขา ป้าย ปีก) ถอยกล้องและเลื่อนกลางจอตาม • คนปกติ = ค่าเดิม
   { let lo = 0, hi = 32, rr = 8;
     for(const b of geo.bones){
@@ -849,21 +911,52 @@ function resize(){
   V.renderer.setSize(w, h, false); V.cam.aspect = w / h; V.cam.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
+/* v37: ท่าทางในตัวอย่าง 3 มิติ — องศาที่บวกเพิ่มให้แต่ละส่วน (แกน x บวก = แกว่งไปข้างหลัง, ลบ = ยกไปข้างหน้า)
+   ใช้ลองว่าผม/ชุด/ชิ้นพิเศษทะลุหรือหลุดตอนขยับไหม • หัวหันช้าๆ ทุกท่า (แบบผู้เล่นมองไปมา) */
+const POSES = { stand:'ยืน', walk:'เดิน', run:'วิ่ง', sneak:'ย่อ', wave:'โบกมือ', sit:'นั่ง', tpose:'กางแขน', jump:'กระโดด' };
+function poseAt(name, t, clock){
+  const hy = Math.sin(clock * 0.9) * 30, hx = Math.sin(clock * 0.55) * 12, head = [hx, hy, 0];
+  switch(name){
+    case 'walk': { const w = Math.sin(t * 6) * 32;
+      return { head, rightArm:[w,0,0], leftArm:[-w,0,0], rightLeg:[-w*0.9,0,0], leftLeg:[w*0.9,0,0] }; }
+    case 'run': { const w = Math.sin(t * 11) * 62;
+      return { head, rightArm:[w,0,-6], leftArm:[-w,0,6], rightLeg:[-w*0.95,0,0], leftLeg:[w*0.95,0,0] }; }
+    case 'sneak': { const w = Math.sin(t * 3) * 14;
+      return { head:[hx + 10, hy, 0], body:[28,0,0], rightArm:[22 + w,0,0], leftArm:[22 - w,0,0], rightLeg:[-w,0,0], leftLeg:[w,0,0], y: -1.5 }; }
+    case 'wave':
+      return { head, rightArm:[-160 + Math.sin(t * 8) * 18, 0, 0], leftArm:[0,0,4] };
+    case 'sit':
+      return { head, rightArm:[-36,0,0], leftArm:[-36,0,0], rightLeg:[-90,0,-8], leftLeg:[-90,0,8], y: -11 };
+    case 'jump': { // v38: กระโดดซ้ำทุก 1.2 วิ (ลอย 0.6 วิ สูง 1.25 บล็อก) • vy = ความเร็วขึ้นลง บล็อก/วิ ให้ฟิสิกส์ใช้
+      const ph = (t % 1.2) / 0.6, air = ph < 1, u = air ? ph : 0;
+      return { head, rightArm:[air ? -20 : 0, 0, -8], leftArm:[air ? -20 : 0, 0, 8], rightLeg:[air ? -12 : 0,0,0], leftLeg:[air ? 8 : 0,0,0],
+               y: air ? 4 * 8 * u * (1 - u) : 0, vy: air ? 4 * 1.25 * (1 - 2 * u) / 0.6 : 0 }; }
+    case 'tpose':
+      return { head:[0,0,0], rightArm:[0,0,-90], leftArm:[0,0,90] };   // z ลบ = แขนขวากางออกด้านข้าง
+    default: return { head };
+  }
+}
 function loop(now){
   requestAnimationFrame(loop);
   if(!V.root) return;
   const dt = Math.min(0.1, (now - (V.last || now)) / 1000); V.last = now;
   V.clock = (V.clock || 0) + dt;
-  if(V.walking) V.t += dt;
+  V.t += dt;
   if(V.spin && !V.dragging) V.yaw += dt * 0.5;
-  const sw = V.walking ? Math.sin(V.t * 6) * 32 : 0;
-  // หัวหันซ้าย-ขวา/ก้มเงยช้าๆ (ใช้เป็น q.target_y/x_rotation ด้วย ตาจะมองตาม)
-  const hy = Math.sin(V.clock * 0.9) * 30, hx = Math.sin(V.clock * 0.55) * 12;
-  const pose = { rightArm:[sw,0,0], leftArm:[-sw,0,0], rightLeg:[-sw*0.9,0,0], leftLeg:[sw*0.9,0,0], head:[hx,hy,0] };
+  const pz = V.pose || (V.walking ? 'walk' : 'stand'), pose = poseAt(pz, V.t, V.clock);
+  // v38: ค่าที่ฟิสิกส์ใช้ (จำลองแบบในเกม) — ความเร็วเดินค่อยๆ เปลี่ยน, ระยะเดินสะสม, ความเร็วหัน = ลากหมุนตัว
+  const PS = { walk:[0.5,6], run:[1,11], sneak:[0.3,3], jump:[0,0] }[pz] || [0,0];
+  V.ms = (V.ms || 0) + (PS[0] - (V.ms || 0)) * Math.min(1, dt * 3);
+  V.mdist = (V.mdist || 0) + dt * PS[1] * 57.3 / 38.17;
+  const yr = dt > 0 ? (V.yaw - (V.prevYaw ?? V.yaw)) / dt * 57.3 : 0; V.prevYaw = V.yaw;
+  V.yawRate = (V.yawRate || 0) + (yr - (V.yawRate || 0)) * Math.min(1, dt * 8);
+  const PI = { ms: V.ms, vs: pose.vy || 0, yaw: V.yawRate, dist: V.mdist, life: V.clock, pitch: (pose.head || [0])[0], sneak: pz === 'sneak' ? 1 : 0 };
   for(const it of V.list || []){
-    const r = pose[it.name] || [0,0,0];
-    setRot(it.g, [it.rot[0] + r[0], it.rot[1] + r[1], it.rot[2] + r[2]]);
+    const r = pose[it.name] || [0,0,0], ph = V.physFn && V.physFn[it.name];
+    const q = ph ? ph.map(fn => fn(PI)) : [0,0,0];
+    setRot(it.g, [it.rot[0] + r[0] + q[0], it.rot[1] + r[1] + q[1], it.rot[2] + r[2] + q[2]]);
   }
+  if(V.root) V.root.position.y = pose.y || 0;   // ท่านั่ง: ลดตัวลง
   V.outer.rotation.y = V.yaw;
   const dist = V.dist || 92;
   V.cam.position.set(0, Math.sin(V.pitch) * dist, Math.cos(V.pitch) * dist); V.cam.lookAt(0, 0, 0);
@@ -872,7 +965,9 @@ function loop(now){
 function setNight(on){
   V.night = on;
   $('viewer').style.background = on ? 'radial-gradient(ellipse 55% 14% at 50% 78%,rgba(255,43,214,.10),transparent 70%),linear-gradient(180deg,#05071A,#02030A)' : '';
-  if(V.root) V.root.traverse(o => { if(o.material && o.material.map && !o.material.userData.glow) o.material.color.setScalar(on ? 0.3 : 1); });
+  if(V.root) V.root.traverse(o => { const m = o.material; if(!m) return;
+    if(m.userData.nightMap){ const want = on ? m.userData.nightMap : m.userData.dayMap; if(m.map !== want){ m.map = want; m.needsUpdate = true; } m.color.setScalar(1); return; }   // v38: เรืองแสง
+    if(m.map && !m.userData.glow) m.color.setScalar(on ? 0.3 : 1); });
   if(V.gray) V.gray.traverse(o => { if(o.material) o.material.color.setHex(on ? 0x2a2d36 : 0x8c93a8); });
 }
 
@@ -906,7 +1001,7 @@ function applyAttach(bones, attach){
    s.adj = { คีย์ชิ้น: { p:[x,y,z] เลื่อน (หน่วยพิกเซลสกิน 64), r:[x,y,z] หมุน (องศา) } }
    คีย์ชิ้น: .bbmodel = ชื่อ bone • .png = '@jacket' (ลายชั้นนอกของตัว เช่น ผมที่วาดบนหลัง) */
 const ADJ_P = 16, ADJ_R = 180;                       // เลื่อนได้ ±16 พิกเซล (1 บล็อก) หมุนได้ ±180°
-const adjOn = a => !!a && (a.p.some(v => v) || a.r.some(v => v));
+const adjOn = a => !!a && (a.p.some(v => v) || a.r.some(v => v) || (Array.isArray(a.s) && a.s.some(v => v !== 1)));   // v38: + ขนาด
 function piecesOf(s){
   if(s.bb) return attachable(s.bb.bones).map(b => ({ key: b.name, label: b.name }));
   const h = s.has || {};
@@ -932,9 +1027,13 @@ function applyAdj(bones, name, a){
 function cleanAdj(s){
   const out = {}, a = s.adj;
   if(!a || typeof a !== 'object' || Array.isArray(a)) return out;
-  const keys = new Set(piecesOf(s).map(p => p.key));
+  const keys = new Set([...piecesOf(s).map(p => p.key), ...PART_KEYS]);   // v38: ส่วนมาตรฐาน (หัว ตัว แขน ขา) ปรับขนาด/เลื่อนได้ด้วย
   const v3 = (v, lim) => Array.isArray(v) && v.length === 3 ? v.map(x => Math.max(-lim, Math.min(lim, Number.isFinite(+x) ? +x : 0))) : [0,0,0];
-  for(const k of Object.keys(a)) if(keys.has(k) && a[k] && typeof a[k] === 'object'){ const e = { p: v3(a[k].p, ADJ_P), r: v3(a[k].r, ADJ_R) }; if(adjOn(e)) out[k] = e; }
+  const s3 = v => Array.isArray(v) && v.length === 3 ? v.map(x => Number.isFinite(+x) ? Math.max(ADJ_S0, Math.min(ADJ_S1, Math.round(+x * 100) / 100)) : 1) : [1,1,1];
+  for(const k of Object.keys(a)) if(keys.has(k) && a[k] && typeof a[k] === 'object'){
+    const e = { p: v3(a[k].p, ADJ_P), r: PART_KEYS.includes(k) ? [0,0,0] : v3(a[k].r, ADJ_R) };
+    const sc = s3(a[k].s); if(sc.some(v => v !== 1)) e.s = sc;
+    if(adjOn(e)) out[k] = e; }
   return out;
 }
 function geometryOf(s){
@@ -943,7 +1042,7 @@ function geometryOf(s){
     // ชุดจาก .bbmodel: ดันทุกกล่องออก OUTFIT_INF (0.01) แบบเดียวกับชุด .png
     if(s.kind === 'outfit' && OUTFIT_INF) bones = bones.map(b => b.cubes ? { ...b, cubes: b.cubes.map(c => ({ ...c, inflate: r4((c.inflate || 0) + OUTFIT_INF) })) } : b);
     for(const [k, a] of Object.entries(s.adj || {})) if(bones.some(b => b.name === k)) bones = applyAdj(bones, k, a);
-    return { bones, texW: s.bb.texW, texH: s.bb.texH };
+    return finishGeo(s, { bones, texW: s.bb.texW, texH: s.bb.texH });
   }
   // ผู้ใช้ปิดบางส่วนได้ (สกิน HD มักเก็บชิ้นผมไว้ในพื้นที่ขา/แขน ไม่ใช่ลายตัวจริง)
   const has = { ...(s.has || {}) }, pt = s.parts || {};
@@ -958,7 +1057,9 @@ function geometryOf(s){
     if(jmode === 'body' && !bones.some(b => b.name === 'body')) bones.splice(1, 0, { name: 'body', pivot: [0,24,0] });   // ตัวไม่มีลาย แต่ชิ้นต้องมีที่ติด
     bones = applyAdj(bones, jmode === true ? 'jacket_head' : 'jacket_piece', ja);
   }
-  return { bones, texW: 64, texH: 64 };
+  // v38: เลื่อนส่วนมาตรฐาน (ขนาดไปทำในแอนิเมชัน — finishGeo)
+  for(const k of PART_KEYS){ const a = (s.adj || {})[k]; if(a && a.p.some(v => v) && bones.some(b => b.name === k)) bones = applyAdj(bones, k, { p: a.p, r: [0,0,0] }); }
+  return finishGeo(s, { bones, texW: 64, texH: 64 });
 }
 // กล่องมองเห็น ต้องครอบทุกชิ้น (ผมยาว) ไม่งั้นผมหายบางมุมกล้อง — ขั้นต่ำตามสูตร 3×3 กลาง 1.5
 function visibleBounds(bones){
@@ -1063,20 +1164,28 @@ async function render(){
     let bbBtn;
     if(s.bb){
       bbBtn = document.createElement('button'); bbBtn.textContent = 'ลบ .bbmodel (ใช้โมเดลมาตรฐาน)';
-      bbBtn.onclick = e => { e.stopPropagation(); s.bb = null; s.bbName = ''; s.attach = {}; s.adj = {}; saveLocal(); render(); };
+      bbBtn.onclick = e => { e.stopPropagation(); s.bb = null; s.bbName = ''; s.attach = {}; s.adj = {}; s.phys = {}; saveLocal(); render(); };
     } else {
       bbBtn = document.createElement('label'); bbBtn.htmlFor = 'bbIn'; bbBtn.textContent = '+ ใส่ .bbmodel ของสกินนี้';
       bbBtn.onclick = e => { e.stopPropagation(); pendingBB = s; };
     }
     bbBtn.className = 'btn ghost small'; bbBtn.style.marginTop = '6px';
-    mid.append(meta, bbBtn);
+    // v37: ปุ่มแก้ลาย — เปิดตัวแก้ใต้ตัวอย่าง 3 มิติ (มือถือ: ไปหน้า "ดูตัว")
+    const edBtn = document.createElement('button'); edBtn.type = 'button'; edBtn.className = 'btn ghost small'; edBtn.style.marginTop = '6px'; edBtn.textContent = 'แก้ลาย';
+    edBtn.onclick = e => { e.stopPropagation(); state.selected = i; render(); openEditor(s); };
+    // v38: ปุ่มตัวเลือก (ฟิสิกส์ เรืองแสง ปรับส่วน) + สรุปสั้นๆ ว่าเปิดอะไรไว้
+    const opBtn = document.createElement('button'); opBtn.type = 'button'; opBtn.className = 'btn ghost small'; opBtn.style.marginTop = '6px'; opBtn.textContent = 'ตัวเลือก';
+    opBtn.onclick = e => { e.stopPropagation(); state.selected = i; render(); openOpts(); };
+    const opTip = document.createElement('div'); opTip.className = 'optTip'; opTip.textContent = optSummary(s);
+    mid.append(meta, opTip, bbBtn, edBtn, opBtn);
     const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'ลบ';
-    x.onclick = e => { e.stopPropagation(); state.skins.splice(i,1); if(state.selected >= state.skins.length) state.selected = state.skins.length - 1; render(); saveLocal(); };
+    x.onclick = e => { e.stopPropagation(); if(ED.s === s){ ED.s = null; $('editBox').hidden = true; } state.skins.splice(i,1); if(state.selected >= state.skins.length) state.selected = state.skins.length - 1; render(); saveLocal(); };
     row.append(head, mid, x);
     row.onclick = () => { if(state.selected !== i){ state.selected = i; render(); } };
     list.append(row);
   }
   $('listNote').style.display = state.skins.length ? 'block' : 'none';
+  renderOpts();
   $('btnBuild').disabled = state.skins.length === 0;
   // ราวขั้นตอน: ขั้นที่ทำแล้วเป็นสีส้ม (มีสกิน → ขั้นเลือกสกิน/ตั้งค่า/ฟังชั่น เสร็จ, สร้างไฟล์แล้ว → ขั้นสร้างเสร็จ)
   const has = state.skins.length > 0;
@@ -1124,17 +1233,177 @@ let buildInView = false;
 function updateSticky(){
   const n = state.skins.length, bar = $('stickyBuild');
   $('stickyCount').textContent = n ? `${n} สกิน` : '';
-  const show = n > 0 && !buildInView;
+  // มือถือแบบเมนูล่าง: โผล่ทุกหน้า ยกเว้นหน้า "สร้าง" • จอกว้าง: โผล่เมื่อแผงสร้างยังไม่อยู่ในจอ (แบบเดิม)
+  const tabbed = typeof isTabbed === 'function' && isTabbed();
+  const show = n > 0 && (tabbed ? curTab !== 'build' : !buildInView);
   bar.classList.toggle('on', show); document.body.classList.toggle('hasSticky', show);
+  const tn = $('tabN'); if(tn) tn.textContent = n ? String(n) : '';
 }
 if('IntersectionObserver' in window){
   new IntersectionObserver(es => { buildInView = es[0].isIntersecting; updateSticky(); }, { threshold: 0.25 }).observe($('winBuild'));
 }
 $('stickyBtn').onclick = () => {
+  if(typeof isTabbed === 'function' && isTabbed()){ setTab('build'); setTimeout(() => { $('winBuild').scrollIntoView({ block: 'start' }); if(!$('btnBuild').disabled) $('btnBuild').click(); }, 60); return; }
   $('winBuild').scrollIntoView({ behavior: 'smooth', block: 'start' });
   setTimeout(() => { if(!$('btnBuild').disabled) $('btnBuild').click(); }, 450);   // เลื่อนไปให้เห็นข้อความผลก่อน แล้วค่อยสร้าง
 };
 let pendingBB = null;
+/* =====================================================================
+   แก้ลาย (v37): วาด/ลบ/ดูดสี/เทสี ทีละพิกเซลบนรูปสกินจริง • ย้อน/ทำซ้ำ • ซูม + เส้นตาราง
+   - วาดบนผ้าใบสำเนา ยกนิ้วทุกครั้ง = อัปเดตตัวอย่าง 3 มิติ (s.dataUrl + s.rev)
+   - "บันทึกลาย" = ตรวจลายใหม่ (ส่วนไหนมีลาย/แขนเล็ก) แล้วจำลงเครื่อง • "ยกเลิก" = คืนรูปเดิม
+   - ประวัติย้อนกลับจำกัดตามหน่วยความจำ (รวมไม่เกิน ~64MB)
+   ===================================================================== */
+const ED = { s: null, cv: null, g: null, tool: 'pen', zoom: 8, undo: [], redo: [], orig: '', drawing: false, last: null, dirty: false,
+             mk: null, mg: null, glowMode: false, origGlow: undefined };   // v38: mk = หน้ากากเรืองแสง (ขนาดเท่ารูป)
+const GLOW_INK = '#F3E600';
+function edBytes(list){ return list.reduce((n, d) => n + d.c.data.length + d.m.data.length, 0); }
+function edSnap(){ return { c: ED.g.getImageData(0, 0, ED.cv.width, ED.cv.height), m: ED.mg.getImageData(0, 0, ED.cv.width, ED.cv.height) }; }
+function edPut(d){ ED.g.putImageData(d.c, 0, 0); ED.mg.putImageData(d.m, 0, 0); }
+function edGlowMode(on){
+  ED.glowMode = !!on; $('edGlow').checked = ED.glowMode; $('edGlowOv').hidden = !ED.glowMode;
+  $('editBox').classList.toggle('glowing', ED.glowMode);
+  $('edHint').textContent = ED.glowMode ? 'โหมดเรืองแสง: ระบายสีเหลืองทับส่วนที่จะสว่างในที่มืด • ยางลบ = เอาออก • เทสี = เลือกทั้งช่องสีเดียวกัน (สีลายไม่เปลี่ยน)'
+                                        : 'ลากนิ้วบนรูปเพื่อวาด • ใช้ "เลื่อนดู" ถ้าจะเลื่อนรูปโดยไม่วาด • ตัวละครด้านบนเปลี่ยนตามทุกครั้งที่ยกนิ้ว';
+}
+function edPush(){
+  ED.undo.push(edSnap()); ED.redo = [];
+  while(ED.undo.length > 1 && edBytes(ED.undo) > 64 * 1024 * 1024) ED.undo.shift();
+  edButtons();
+}
+function edButtons(){ $('edUndo').disabled = !ED.undo.length; $('edRedo').disabled = !ED.redo.length; }
+function edZoomSet(z){
+  const w = ED.cv.width, h = ED.cv.height, fit = Math.max(1, Math.floor(($('edWrap').clientWidth || 320) / w));
+  ED.zoom = Math.max(1, Math.min(48, z || fit));
+  const st = $('edStage'); st.style.width = w * ED.zoom + 'px'; st.style.height = h * ED.zoom + 'px';
+  $('edGridOv').style.backgroundSize = `${ED.zoom}px ${ED.zoom}px`;
+  $('edGridOv').hidden = !$('edGrid').checked || ED.zoom < 6;
+  $('edZoom').textContent = ED.zoom + '×';
+}
+async function openEditor(s, opt){
+  if(ED.s === s){ edGlowMode(!!(opt && opt.glow)); $('editBox').scrollIntoView({ block: 'nearest' }); if(typeof setTab === 'function' && isTabbed()) setTab('view'); return; }
+  if(ED.s && ED.s !== s) closeEditor(false);
+  const img = await loadImg(s.dataUrl);
+  if(img.width * img.height > 2048 * 2048) return show($('addMsg'), 'err', 'รูปใหญ่เกินกว่าจะแก้ในเว็บ (เกิน 2048×2048)');
+  ED.s = s; ED.orig = s.dataUrl; ED.undo = []; ED.redo = []; ED.dirty = false;
+  ED.cv = $('edCanvas'); ED.cv.width = img.width; ED.cv.height = img.height;
+  ED.g = ED.cv.getContext('2d', { willReadFrequently: true }); ED.g.imageSmoothingEnabled = false;
+  ED.g.clearRect(0, 0, img.width, img.height); ED.g.drawImage(img, 0, 0);
+  // หน้ากากเรืองแสง: ซ้อนบนรูป (กดทะลุได้) ขนาดเท่ารูป — ของเดิมขนาดไม่ตรง (เปลี่ยนรูป) ยืดให้ตรง
+  ED.mk = $('edGlowOv'); ED.mk.width = img.width; ED.mk.height = img.height;
+  ED.mg = ED.mk.getContext('2d', { willReadFrequently: true }); ED.mg.imageSmoothingEnabled = false; ED.mg.clearRect(0, 0, img.width, img.height);
+  ED.origGlow = s.glow;
+  if(s.glow){ try{ ED.mg.drawImage(await loadImg(s.glow), 0, 0, img.width, img.height); }catch(e){} }
+  edGlowMode(!!(opt && opt.glow));
+  $('edName').textContent = (s.name || '(ยังไม่ตั้งชื่อ)') + ` • ${img.width}×${img.height}`;
+  $('editBox').hidden = false; edButtons();
+  if(typeof setTab === 'function' && isTabbed()) setTab('view');
+  edZoomSet(img.width <= 64 ? 0 : Math.max(1, Math.floor((($('edWrap').clientWidth || 320) / img.width) * 4)));
+  $('editBox').scrollIntoView({ block: 'nearest' });
+}
+function edCommitPreview(){   // ยกนิ้ว: ตัวอย่าง 3 มิติใช้ลายล่าสุด
+  if(!ED.s || !ED.dirty) return;
+  ED.s.dataUrl = ED.cv.toDataURL('image/png'); ED.s.rev = (ED.s.rev || 0) + 1; ED.dirty = false;
+  // เรืองแสง: มีจุดระบายอย่างน้อย 1 จุด = เก็บ • ไม่มีเลย = ลบทิ้ง (สกินกลับเป็นแบบไม่เรืองแสง)
+  const md = ED.mg.getImageData(0, 0, ED.mk.width, ED.mk.height).data; let any = false;
+  for(let j = 3; j < md.length; j += 4) if(md[j]){ any = true; break; }
+  if(any) ED.s.glow = ED.mk.toDataURL('image/png'); else delete ED.s.glow;
+  updateViewer(); renderOpts();
+}
+function closeEditor(keep){
+  if(!ED.s) return;
+  if(!keep){ ED.s.dataUrl = ED.orig; if(ED.origGlow) ED.s.glow = ED.origGlow; else delete ED.s.glow; ED.s.rev = (ED.s.rev || 0) + 1; }
+  ED.s = null; ED.undo = []; ED.redo = []; $('editBox').hidden = true; updateViewer(); renderOpts();
+}
+function edXY(e){ const r = ED.cv.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * ED.cv.width), Math.floor((e.clientY - r.top) / r.height * ED.cv.height)]; }
+function edDot(x, y){
+  const n = +$('edSize').value || 1, o = Math.floor((n - 1) / 2), g = ED.glowMode ? ED.mg : ED.g;
+  if(ED.tool === 'erase') g.clearRect(x - o, y - o, n, n);
+  else { g.fillStyle = ED.glowMode ? GLOW_INK : $('edColor').value; g.fillRect(x - o, y - o, n, n); }
+  ED.dirty = true;
+}
+function edLine(a, b){   // ลากเร็ว: เติมจุดระหว่างทางไม่ให้เส้นขาด
+  const dx = b[0] - a[0], dy = b[1] - a[1], n = Math.max(Math.abs(dx), Math.abs(dy), 1);
+  for(let i = 1; i <= n; i++) edDot(Math.round(a[0] + dx * i / n), Math.round(a[1] + dy * i / n));
+}
+function edFill(x, y){   // เทสี: ระบายพิกเซลที่ติดกันและสีเดียวกัน (รวมความโปร่งใส)
+  const W = ED.cv.width, H = ED.cv.height, im = ED.g.getImageData(0, 0, W, H), d = im.data, at = (x + y * W) * 4;
+  const t = [d[at], d[at+1], d[at+2], d[at+3]], hex = $('edColor').value, c = [parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16), 255];
+  if(ED.glowMode){ // v38: เลือกทั้งช่องสีเดียวกันให้เรืองแสง (สีลายไม่เปลี่ยน) • แตะที่โปร่งใส = ไม่ทำอะไร
+    if(t[3] < 8) return;
+    const mi = ED.mg.getImageData(0, 0, W, H), m = mi.data, st = [[x, y]], seen = new Uint8Array(W * H);
+    while(st.length){
+      const [px, py] = st.pop(); if(px < 0 || py < 0 || px >= W || py >= H) continue;
+      const k = px + py * W; if(seen[k]) continue; seen[k] = 1;
+      const j = k * 4; if(d[j] !== t[0] || d[j+1] !== t[1] || d[j+2] !== t[2] || d[j+3] !== t[3]) continue;
+      m[j] = 0xF3; m[j+1] = 0xE6; m[j+2] = 0; m[j+3] = 255;
+      st.push([px+1, py], [px-1, py], [px, py+1], [px, py-1]);
+    }
+    ED.mg.putImageData(mi, 0, 0); ED.dirty = true; return;
+  }
+  if(t.every((v, i) => v === c[i])) return;
+  const st = [[x, y]], seen = new Uint8Array(W * H);
+  while(st.length){
+    const [px, py] = st.pop(); if(px < 0 || py < 0 || px >= W || py >= H) continue;
+    const k = px + py * W; if(seen[k]) continue; seen[k] = 1;
+    const j = k * 4; if(d[j] !== t[0] || d[j+1] !== t[1] || d[j+2] !== t[2] || d[j+3] !== t[3]) continue;
+    d[j] = c[0]; d[j+1] = c[1]; d[j+2] = c[2]; d[j+3] = 255;
+    st.push([px+1, py], [px-1, py], [px, py+1], [px, py-1]);
+  }
+  ED.g.putImageData(im, 0, 0); ED.dirty = true;
+}
+function edPick(x, y){
+  const d = ED.g.getImageData(x, y, 1, 1).data;
+  if(d[3] < 8) return;
+  $('edColor').value = '#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join('');
+  edTool('pen');
+}
+function edTool(t){
+  ED.tool = t; document.querySelectorAll('.edT').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  $('edCanvas').style.touchAction = t === 'hand' ? 'auto' : 'none'; $('edCanvas').style.cursor = t === 'hand' ? 'grab' : 'crosshair';
+}
+(function setupEditor(){
+  const cv = $('edCanvas');
+  document.querySelectorAll('.edT').forEach(b => b.onclick = () => edTool(b.dataset.tool));
+  cv.addEventListener('pointerdown', e => {
+    if(!ED.s || ED.tool === 'hand') return;
+    const [x, y] = edXY(e); if(x < 0 || y < 0 || x >= cv.width || y >= cv.height) return;
+    e.preventDefault();
+    if(ED.tool === 'pick') return edPick(x, y);
+    edPush();
+    if(ED.tool === 'fill'){ edFill(x, y); return edCommitPreview(); }
+    ED.drawing = true; ED.last = [x, y]; edDot(x, y);
+    try{ cv.setPointerCapture(e.pointerId); }catch(err){}
+  });
+  cv.addEventListener('pointermove', e => {
+    const [x, y] = edXY(e);
+    $('edPos').textContent = ED.s && x >= 0 && y >= 0 && x < cv.width && y < cv.height ? `x ${x}, y ${y}` : '';
+    if(!ED.drawing) return; e.preventDefault(); edLine(ED.last, [x, y]); ED.last = [x, y];
+  });
+  const end = () => { if(!ED.drawing) return; ED.drawing = false; edCommitPreview(); };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  $('edUndo').onclick = () => { if(!ED.undo.length) return; ED.redo.push(edSnap()); edPut(ED.undo.pop()); ED.dirty = true; edCommitPreview(); edButtons(); };
+  $('edRedo').onclick = () => { if(!ED.redo.length) return; ED.undo.push(edSnap()); edPut(ED.redo.pop()); ED.dirty = true; edCommitPreview(); edButtons(); };
+  $('edGlow').onchange = () => { edGlowMode($('edGlow').checked); if(ED.glowMode && ED.tool === 'pick') edTool('pen'); };
+  $('edZoomIn').onclick = () => edZoomSet(ED.zoom < 4 ? ED.zoom + 1 : Math.round(ED.zoom * 1.5));
+  $('edZoomOut').onclick = () => edZoomSet(ED.zoom <= 4 ? ED.zoom - 1 : Math.round(ED.zoom / 1.5));
+  $('edGrid').onchange = () => edZoomSet(ED.zoom);
+  $('edCancel').onclick = () => closeEditor(false);
+  $('edSave').onclick = async () => {
+    const s = ED.s; if(!s) return;
+    edCommitPreview();
+    // ตรวจลายใหม่: ส่วนไหนมีลาย / แขนเล็ก / ชิ้นพิเศษ (รูปขนาดสกินเท่านั้น — รูปของโมเดลไม่ใช่ลายสกิน)
+    try{ const img = await loadImg(s.dataUrl);
+      if(img.width === img.height && [64,128,256,512,1024,2048].includes(img.width) && !(s.bb && (s.bb.texW !== 64 || s.bb.texH !== 64))){
+        const a = analyse(img); Object.assign(s, { has: a.has, slimAuto: a.slim, extra: a.extra, special: a.special }); }
+    }catch(e){}
+    delete s.holes; delete s.holesFor;
+    ED.s = null; ED.undo = []; ED.redo = []; $('editBox').hidden = true;
+    const ok = saveLocal(); await render();
+    show($('addMsg'), ok ? 'ok' : 'warn', `บันทึกลายของ ${esc(s.name || 'สกิน')} แล้ว` + (ok ? '' : ' (สกินใหญ่เกินพื้นที่จำในเครื่อง ถ้าปิดหน้าเว็บ ลายที่แก้จะหาย — กด "บันทึกเป็นไฟล์" ในขั้นตั้งค่าไว้ก่อน)'));
+  };
+  edTool('pen'); edButtons();
+})();
 /* =====================================================================
    หมวด "ชิ้นพิเศษ" (ใต้ตัวอย่าง 3 มิติ): เลือกชิ้น → ติดกับส่วนไหน + เลื่อน/หมุน ดูผลทันที
    ===================================================================== */
@@ -1191,7 +1460,7 @@ function renderPieces(){
       const c = CATS_BB.find(x => x[0] === cat.value) || CATS_BB[0];
       s.attach = { ...(s.attach || {}) };
       if(c[2]) s.attach[pc.key] = c[2]; else delete s.attach[pc.key];
-      saveLocal(); updateViewer(); renderItems(); renderPieces();
+      saveLocal(); updateViewer(); renderItems(); renderPieces(); renderOpts();
     };
   } else {
     for(const [v, t] of CATS_PNG) opt(cat, v, t);
@@ -1200,7 +1469,7 @@ function renderPieces(){
       const c = (CATS_PNG.find(x => x[0] === cat.value) || CATS_PNG[0])[2];
       s.jacketHead = c.head; s.adj = { ...(s.adj || {}) };
       if(c.adj) s.adj[pc.key] = { p: c.adj.p.slice(), r: c.adj.r.slice() }; else delete s.adj[pc.key];
-      saveLocal(); updateViewer(); renderPieces();
+      saveLocal(); updateViewer(); renderPieces(); renderOpts();
     };
   }
   field('ประเภทชิ้น', cat);
@@ -1209,7 +1478,7 @@ function renderPieces(){
   adv.ontoggle = () => { s.pcAdvOpen = adv.open; };
   const sm = document.createElement('summary'); sm.textContent = 'ปรับละเอียด (เลื่อน/หมุนเอง)' + (adjOn((s.adj || {})[pc.key]) ? ' ✎' : '');
   adv.append(sm);
-  const cur = () => { const a = (s.adj || {})[pc.key]; return a ? { p: a.p.slice(), r: a.r.slice() } : { p:[0,0,0], r:[0,0,0] }; };
+  const cur = () => { const a = (s.adj || {})[pc.key]; return a ? { p: a.p.slice(), r: a.r.slice(), ...(a.s ? { s: a.s.slice() } : {}) } : { p:[0,0,0], r:[0,0,0] }; };   // v38: เก็บขนาดไว้ด้วย
   for(const [g, i, label] of ADJ_ROWS){
     const lim = g === 'p' ? ADJ_P : ADJ_R, step = g === 'p' ? 0.5 : 5;
     const wrap = document.createElement('div'); wrap.className = 'pcRow';
@@ -1242,7 +1511,7 @@ function updateViewer(){
   // ข้อมูลเล็กมุมขวาบนของเวที: ขนาดรูป + จำนวนชิ้นในโมเดล
   $('hudInfo').textContent = `${s.px}px • ${geometryOf(s).bones.reduce((n, b) => n + (b.cubes ? b.cubes.length : 0), 0)} ชิ้น`;
   if(!window.THREE){ $('vTag').textContent += ' (โหลดตัวโชว์ 3D ไม่ได้ ต้องต่อเน็ต)'; return; }
-  const key = s.id + '|' + modelOf(s) + '|' + (s.bbName || '') + '|' + JSON.stringify(s.parts || {}) + '|' + JSON.stringify(s.attach || {}) + '|' + !!s.jacketHead + '|' + JSON.stringify(s.adj || {}) + '|' + (s.kind || '') + '|' + (s.kind === 'outfit' ? tryOnOf(s)?.id || '' : '');
+  const key = s.id + '|' + modelOf(s) + '|' + (s.bbName || '') + '|' + JSON.stringify(s.parts || {}) + '|' + JSON.stringify(s.attach || {}) + '|' + !!s.jacketHead + '|' + JSON.stringify(s.adj || {}) + '|' + (s.kind || '') + '|' + (s.kind === 'outfit' ? tryOnOf(s)?.id || '' : '') + '|' + (s.rev || 0) + '|' + JSON.stringify(s.phys || {}) + '|' + (s.glow ? s.glow.length : 0) + '|' + (s.glowLv || 2);
   if(V.key !== key){ V.key = key; buildPreview(s); }
 }
 
@@ -1282,15 +1551,22 @@ function buildFiles(opt){
       components: { 'minecraft:icon': `isk_${N}`, 'minecraft:display_name': { value: s.name },
                     'minecraft:max_stack_size': 1, 'minecraft:wearable': { slot: sl.slot, protection: 0 } } } });
     // ภาพตอนสวม (RP): สกินเปล่า = geometry หลัก + geometry ว่าง (ใช้ตอนถือในมือ/มุมมองบุคคลที่ 1)
-    const desc = { identifier: id, materials: { default: 'entity_alphatest' },
+    // v38: เรืองแสง = วัสดุที่ใช้ความโปร่งของพิกเซลเป็นความสว่าง (รูปถูกอบค่าไว้แล้วตอนสร้าง)
+    const desc = { identifier: id, materials: { default: s.glow ? 'entity_emissive_alpha' : 'entity_alphatest' },
       textures: { default: `textures/isk/${N}/skin` },
       geometry: { default: `geometry.${N}`, none: `geometry.${N}.none` },
       render_controllers: [`controller.render.${N}`] };
     const rcs = { [`controller.render.${N}`]: { geometry: `${SHOW} ? Geometry.default : Geometry.none`,
         materials: [{ '*': 'Material.default' }], textures: ['Texture.default'] } };
+    // v38: ฟิสิกส์ชิ้นพิเศษ + ขนาดส่วน = แอนิเมชันวนตลอด (ไม่มีตัวแปร v.)
+    const ex = extraAnim(N, s.geo);
+    if(ex){ desc.animations = { extra: ex.id }; desc.scripts = { animate: ['extra'] }; J(`${RP}animations/${N}.animation.json`, ex.file); }
     J(`${RP}attachables/${N}.json`, { format_version: '1.10.0', 'minecraft:attachable': { description: desc } });
     J(`${RP}render_controllers/${N}.render_controllers.json`, { format_version: '1.8.0', render_controllers: rcs });
     const vb = visibleBounds(s.geo.bones);
+    { // v38: ส่วนที่ขยาย/ชิ้นที่ปลิว อาจเลยกล่องเดิม → ขยายกล่องมองเห็นตาม (กันหายบางมุมกล้อง)
+      const m = Math.max(1, ...Object.values(s.geo.scale || {}).flat()) + ((s.geo.phys || []).length ? 0.5 : 0);
+      if(m > 1){ vb.width = Math.ceil(vb.width * m * 2) / 2; vb.height = Math.ceil(vb.height * m * 2) / 2; } }
     const D = (ident, bones, tw = s.geo.texW, th = s.geo.texH) => ({ description: { identifier: ident, texture_width: tw, texture_height: th,
       visible_bounds_width: vb.width, visible_bounds_height: vb.height, visible_bounds_offset: vb.offset }, bones });
     const geos = [D(`geometry.${N}`, s.geo.bones), D(`geometry.${N}.none`, [{ name: 'head', pivot: [0,24,0] }])];
@@ -1306,7 +1582,8 @@ function buildFiles(opt){
     `${opt.packName} v${opt.ver.join('.')} — แอดออนสกิน ISEKAI (สร้างจากเว็บ ISEKAI สตูดิโอแปลงสกิน)`,
     ``, `วิธีใช้: ใช้สกินล่องหนเป็นสกินหลัก → เปิด BP ในโลก → สวมไอเทมสกิน แล้วใส่ไอเทมชุดทับได้อีกชั้น (คนละช่องเกราะ)`,
     `ถือในมือ / มุมมองบุคคลที่ 1 จะไม่วาด (ไม่บังจอ)`, ``, `ไอเทม:`, ...readme, ``,
-    `สำหรับคนแก้ต่อ: โครงไฟล์ตาม SKIN_ADDON_RECIPE.md (ISK) ข้อ 1-2 • สกินเปล่า ไม่มีฟังชั่นเสริม`,
+    `สำหรับคนแก้ต่อ: โครงไฟล์ตาม SKIN_ADDON_RECIPE.md (ISK) ข้อ 1-2`,
+    `  v38: ฟิสิกส์ชิ้นพิเศษ/ขนาดส่วน = animations/<ชื่อ>.animation.json (bone phys_* = จุดหมุนโคนชิ้น) • เรืองแสง = entity_emissive_alpha (ความโปร่งของพิกเซล = ความสว่าง)`,
     `  รหัสโปรเจกต์ ${P.code} • UUID ต้องคงเดิม เปลี่ยนแค่ version ทุกครั้งที่อัปเดต`
   ].join('\n');
   for(const p of [BP, RP]) files.push({ path: p + 'README.txt', data: txt });
@@ -1418,7 +1695,7 @@ async function build(){
       seen[nm] = (seen[nm] || 0) + 1; if(seen[nm] > 1) nm += ' ' + seen[nm];
       const icon = await faceCanvas(s, 64, null);
       skins.push({ name: nm, key: `${state.project.code}_${s.k}`, geo: geometryOf(s), slotKey: s.kind === 'outfit' ? $('slotOutfit').value : $('slot').value,
-                   png: dataUrlBytes(s.dataUrl), icon: dataUrlBytes(icon.toDataURL('image/png')) });
+                   png: await skinBytes(s), glow: !!s.glow, icon: dataUrlBytes(icon.toDataURL('image/png')) });
     }
     const pk = await faceCanvas(state.skins[0], 256, '#0C0F1E');
     const files = buildFiles({ packName, ver, ns: state.ns, slotKey: $('slot').value, project: state.project, skins,
@@ -1507,7 +1784,7 @@ $('bbIn').onchange = async e => {
 ['dragleave','drop'].forEach(t => $('drop').addEventListener(t, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
 $('drop').addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
 $('btnBuild').onclick = build;
-$('btnWalk').onclick = () => { V.walking = !V.walking; $('btnWalk').textContent = V.walking ? 'หยุดเดิน' : 'เดิน'; };
+$('poseSel').onchange = e => { V.pose = Object.prototype.hasOwnProperty.call(POSES, e.target.value) ? e.target.value : 'walk'; V.walking = V.pose === 'walk'; };
 $('btnSpin').onclick = () => { V.spin = !V.spin; };
 $('btnBody').onclick = () => { V.body = !V.body; if(V.gray) V.gray.visible = V.body; $('btnBody').textContent = 'ร่างเทา: ' + (V.body ? 'เปิด' : 'ปิด'); };
 $('btnNight').onclick = () => { setNight(!V.night); $('btnNight').textContent = V.night ? 'กลางวัน' : 'กลางคืน'; };
@@ -1533,6 +1810,41 @@ $('btnNewId').onclick = () => {
   show($('newIdMsg'), 'ok', 'ได้ไอดีแพ็กใหม่แล้ว (เวอร์ชันเริ่มที่ 1) • กดสร้างแอดออนใหม่ แล้วนำเข้าเกม');
 };
 ['packName','packVer','slot','slotOutfit'].forEach(id => $(id).addEventListener('change', saveLocal));
+// ---------- ไฟล์โปรเจกต์ (v37) ----------
+//   บันทึก: ข้อมูลเดียวกับที่จำในเครื่อง + ป้าย app/version • เปิด: ตรวจขนาด/ชนิด แล้วผ่าน applySaved (กรองทุกค่า)
+$('btnSaveProj').onclick = async () => {
+  const msg = $('projMsg');
+  if(!state.skins.length) return show(msg, 'err', 'ยังไม่มีสกินให้บันทึก');
+  const data = { app: 'ISEKAI', file: 1, saved: new Date().toISOString(), project: state.project, ns: state.ns,
+                 packName: $('packName').value, packVer: $('packVer').value, slot: $('slot').value, slotOutfit: $('slotOutfit').value, skins: state.skins };
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  const fname = `${fileSafe($('packName').value) || 'ISEKAI'}_project_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}.json`;
+  try{
+    if(IN_CLAUDE){
+      const dl = await claude.use('downloads').catch(() => null);
+      if(!dl) return show(msg, 'err', 'หน้านี้ส่งไฟล์ดาวน์โหลดไม่ได้ในมุมมองนี้');
+      await dl.save({ filename: fname, data: blob });
+    } else saveBlob(blob, fname);
+    show(msg, 'ok', `บันทึกแล้ว: <b>${esc(fname)}</b> (${state.skins.length} สกิน) • เครื่องอื่น: เปิดเว็บนี้แล้วกด "เปิดไฟล์โปรเจกต์"`);
+  }catch(e){ show(msg, 'err', 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'); }
+};
+$('projIn').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if(!f) return;
+  const msg = $('projMsg');
+  try{
+    if(f.size > 150 * 1024 * 1024) throw new Error('ไฟล์ใหญ่เกิน 150MB');
+    let d; try{ d = JSON.parse(await f.text()); }catch(err){ throw new Error('ไม่ใช่ไฟล์โปรเจกต์ (อ่าน JSON ไม่ได้)'); }
+    if(!d || d.app !== 'ISEKAI' || !Array.isArray(d.skins)) throw new Error('ไม่ใช่ไฟล์โปรเจกต์จากเว็บนี้');
+    if(d.skins.length > 300) throw new Error('สกินในไฟล์เยอะผิดปกติ');
+    state.skins = []; state.selected = -1; V.key = '';
+    applySaved(d);
+    // ไฟล์เก่าที่มีชื่อสกินว่าง/สกินเสีย ถูกกรองทิ้งใน applySaved → บอกจำนวนที่เปิดได้จริง
+    state.selected = state.skins.length ? 0 : -1;
+    const ok = saveLocal(); await render();
+    show(msg, ok ? 'ok' : 'warn', `เปิดโปรเจกต์แล้ว ${state.skins.length} สกิน (ไอดีแพ็กเดิม สร้างต่อได้เวอร์ชันใหม่)` + (ok ? '' : '<br>สกินใหญ่เกินพื้นที่จำในเครื่อง ถ้าปิดหน้าเว็บต้องเปิดไฟล์นี้ใหม่'));
+  }catch(err){ show(msg, 'err', esc(err.message || err)); }
+};
 
 /* =====================================================================
    รวมแอดออน (ขั้นที่ 4): .mcaddon จากเว็บนี้หลายไฟล์ → แพ็กเดียว
@@ -1581,7 +1893,7 @@ async function readMergePack(f){
     if(typeof id !== 'string' || !/^[a-z0-9_]{1,16}:[A-Za-z0-9_]{1,40}$/.test(id)) continue;
     const parts = {
       item, att: await readJ(`${RP}attachables/${N}.json`), rc: await readJ(`${RP}render_controllers/${N}.render_controllers.json`),
-      geo: await readJ(`${RP}models/entity/${N}.geo.json`),
+      geo: await readJ(`${RP}models/entity/${N}.geo.json`), anim: await readJ(`${RP}animations/${N}.animation.json`),   // v38: ฟิสิกส์/ขนาด (ไม่มี = null)
       skin: await read(`${RP}textures/isk/${N}/skin.png`, 'uint8array'), icon: await read(`${RP}textures/items/${N}.png`, 'uint8array'),
       texEntry: tex.texture_data && tex.texture_data['isk_' + N] };
     if(!parts.att || !parts.rc || !parts.geo || !parts.skin || !parts.icon) continue;    // ไม่ครบ = ข้าม (รายงานจำนวนให้ผู้ใช้เห็น)
@@ -1655,6 +1967,7 @@ $('btnMerge').onclick = async () => {
       const N = it.N;
       J(`${BP}items/${N}.json`, it.item); J(`${RP}attachables/${N}.json`, it.att);
       J(`${RP}render_controllers/${N}.render_controllers.json`, it.rc); J(`${RP}models/entity/${N}.geo.json`, it.geo);
+      if(it.anim) J(`${RP}animations/${N}.animation.json`, it.anim);
       files.push({ path: `${RP}textures/isk/${N}/skin.png`, data: it.skin }, { path: `${RP}textures/items/${N}.png`, data: it.icon });
       texData['isk_' + N] = it.texEntry && typeof it.texEntry.textures === 'string' ? { textures: it.texEntry.textures } : { textures: `textures/items/${N}` };
       readme.push(`  - ${cleanName(it.name)} (ช่อง${SLOT_TH[it.slot] || '?'})  →  /give @s ${id}`);

@@ -3,7 +3,7 @@
 <svg class="flow" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline class="pulse p0" style="animation-delay:-5.2s" points="1.8,34.1 29.8,34.1 32.8,21.8 42.6,21.8"/><polyline class="pulse p1" style="animation-delay:-3.8s" points="4.7,86.9 21.4,86.9 24.4,92.5 34.1,92.5"/><polyline class="pulse p2" style="animation-delay:-8.8s" points="0.6,79.4 20.0,79.4 23.0,69.2 41.9,69.2"/><polyline class="pulse p0" style="animation-delay:-5.0s" points="33.6,9.2 54.4,9.2 57.4,-0.7 81.6,-0.7"/><polyline class="pulse p1" style="animation-delay:-0.6s" points="-0.4,66.4 26.1,66.4 29.1,58.0 52.5,58.0"/><polyline class="pulse p2" style="animation-delay:-8.3s" points="4.3,10.4 32.9,10.4 35.9,22.4 56.8,22.4"/><polyline class="pulse p0" style="animation-delay:-4.5s" points="6.2,37.5 24.8,37.5 27.8,31.8 43.8,31.8"/><polyline class="pulse p1" style="animation-delay:-6.8s" points="15.2,35.9 42.4,35.9 45.4,29.9 64.9,29.9"/><polyline class="pulse p2" style="animation-delay:-7.9s" points="17.0,18.7 32.8,18.7 35.8,6.8 60.0,6.8"/></svg>
 <div class="wrap">
   <!-- หัวเว็บ: ตัว ISEKAI ใหญ่ชิดซ้าย + คาตาคานะ イセカイ แนวตั้งเป็นลายประกอบ -->
-  <header class="hero">
+  <header class="hero" data-tab="skin">
     <h1 class="logo" aria-label="ISEKAI">
       <span class="lgBox f4" id="lgBox" aria-hidden="true">
         <span class="lgBk">イセカイ</span>
@@ -24,7 +24,7 @@
 
   <main class="layout">
     <!-- เวทีโชว์ตัวละคร: วาดจากโมเดลจริงที่จะอยู่ในแอดออน -->
-    <aside class="stageCol" id="stageCol">
+    <aside class="stageCol" id="stageCol" data-tab="view">
       <div class="viewer" id="viewer">
         <canvas id="vCanvas"></canvas>
         <div class="beam" aria-hidden="true"></div>
@@ -33,12 +33,45 @@
         <div class="empty" id="vEmpty">ยังไม่มีสกิน<br>ใส่ไฟล์แล้วตัวละครจะขึ้นตรงนี้</div>
         <div class="vbtns">
           <button class="btn ghost small" id="btnBody">ร่างเทา: เปิด</button>
-          <button class="btn ghost small" id="btnWalk">หยุดเดิน</button>
+          <select class="poseSel" id="poseSel" aria-label="ท่าทาง">
+            <option value="stand">ท่า: ยืน</option><option value="walk" selected>ท่า: เดิน</option><option value="run">ท่า: วิ่ง</option>
+            <option value="sneak">ท่า: ย่อ</option><option value="wave">ท่า: โบกมือ</option><option value="sit">ท่า: นั่ง</option><option value="tpose">ท่า: กางแขน</option><option value="jump">ท่า: กระโดด</option>
+          </select>
           <button class="btn ghost small" id="btnSpin">หมุน</button>
           <button class="btn ghost small" id="btnNight">กลางคืน</button>
         </div>
       </div>
       <p class="note stageNote">ลากในกรอบเพื่อหมุนดูเอง • ร่างสีเทา = ตัวผู้เล่นใต้สกิน (ตอนเล่นจริงใช้สกินล่องหน)</p>
+      <!-- v37: แก้ลายสกิน — วาดทีละพิกเซล ตัวละครด้านบนเปลี่ยนตามทุกครั้งที่ยกนิ้ว (โค้ดอยู่ในส่วน "แก้ลาย" ของ app_stage.js) -->
+      <section class="editBox" id="editBox" hidden>
+        <div class="edHead"><h3>แก้ลาย <small id="edName"></small></h3><span class="edPos" id="edPos"></span></div>
+        <div class="edTools" role="toolbar" aria-label="เครื่องมือแก้ลาย">
+          <button type="button" class="edT on" data-tool="pen" aria-label="ดินสอ" title="ดินสอ"><svg viewBox="0 0 24 24"><path d="m14.1 5.6 4.3 4.3L8.3 20H4v-4.3L14.1 5.6Zm1.4-1.4 2-2 4.3 4.3-2 2-4.3-4.3Z"/></svg></button>
+          <button type="button" class="edT" data-tool="erase" aria-label="ยางลบ" title="ยางลบ"><svg viewBox="0 0 24 24"><path d="m15.2 3 6 6-9.9 9.9H20V21H8.6l-5.2-5.2a2 2 0 0 1 0-2.8L15.2 3Zm-4.4 15.9 3.4-3.4-6-6-3.4 3.4 6 6Z"/></svg></button>
+          <button type="button" class="edT" data-tool="pick" aria-label="ดูดสี" title="ดูดสี"><svg viewBox="0 0 24 24"><path d="m19.4 2.6 2 2a2 2 0 0 1 0 2.8l-2.6 2.6 1.4 1.4-1.4 1.4-1.4-1.4-8.5 8.5H4v-4.9l8.5-8.5-1.4-1.4 1.4-1.4 1.4 1.4 2.6-2.6a2 2 0 0 1 2.9 0ZM6 15.9V18h2.1l8.5-8.5-2.1-2.1L6 15.9Z"/></svg></button>
+          <button type="button" class="edT" data-tool="fill" aria-label="เทสี" title="เทสี (ระบายพื้นที่สีเดียวกัน)"><svg viewBox="0 0 24 24"><path d="M10 2 3 9l8 8 7-7-8-8Zm0 2.8L15.2 10H4.8L10 4.8ZM19 13s-2 2.2-2 3.5a2 2 0 0 0 4 0c0-1.3-2-3.5-2-3.5Z"/></svg></button>
+          <button type="button" class="edT" data-tool="hand" aria-label="เลื่อนดู" title="เลื่อนดู (ไม่วาด)"><svg viewBox="0 0 24 24"><path d="M12 2 9 5h2v6H5V9l-3 3 3 3v-2h6v6H9l3 3 3-3h-2v-6h6v2l3-3-3-3v2h-6V5h2l-3-3Z"/></svg></button>
+          <input type="color" id="edColor" value="#ff2bd6" aria-label="สี">
+          <select id="edSize" aria-label="ขนาดหัวแปรง"><option value="1">1px</option><option value="2">2px</option><option value="4">4px</option><option value="8">8px</option></select>
+        </div>
+        <div class="edTools">
+          <button type="button" class="btn ghost small" id="edZoomOut" aria-label="ซูมออก">−</button>
+          <span class="edZoom" id="edZoom"></span>
+          <button type="button" class="btn ghost small" id="edZoomIn" aria-label="ซูมเข้า">+</button>
+          <button type="button" class="btn ghost small" id="edUndo">ย้อน</button>
+          <button type="button" class="btn ghost small" id="edRedo">ทำซ้ำ</button>
+          <label class="chk small"><input type="checkbox" id="edGrid" checked> เส้นตาราง</label>
+          <label class="chk small edGlowChk"><input type="checkbox" id="edGlow"> ระบายเรืองแสง</label>
+        </div>
+        <div class="edWrap" id="edWrap"><div class="edStage" id="edStage"><canvas id="edCanvas"></canvas><canvas id="edGlowOv" class="edGlowOv" hidden></canvas><div class="edGrid" id="edGridOv"></div></div></div>
+        <p class="note" id="edHint">ลากนิ้วบนรูปเพื่อวาด • ใช้ "เลื่อนดู" ถ้าจะเลื่อนรูปโดยไม่วาด • ตัวละครด้านบนเปลี่ยนตามทุกครั้งที่ยกนิ้ว</p>
+        <div class="edActs"><button type="button" class="btn" id="edSave">บันทึกลาย</button><button type="button" class="btn ghost" id="edCancel">ยกเลิก</button></div>
+      </section>
+      <!-- v38: ตัวเลือกของสกิน (ฟิสิกส์ เรืองแสง ปรับส่วน) — เปิดจากปุ่ม "ตัวเลือก" ในการ์ดสกิน (เนื้อหาสร้างใน renderOpts ของ opts.js) -->
+      <section class="optBox" id="optBox" hidden>
+        <div class="edHead"><h3>ตัวเลือก <small id="optName"></small></h3><button type="button" class="x" id="optClose" aria-label="ปิดตัวเลือก">✕</button></div>
+        <div id="optBody"></div>
+      </section>
       <!-- หมวดชิ้นพิเศษ: ผม/หาง/ปีก เลือกติด + เลื่อน/หมุน ของสกินที่เลือกอยู่ (เนื้อหาสร้างใน renderPieces) -->
       <section class="pieceBox" id="pieceBox" hidden>
         <h3>ชิ้นพิเศษ <small>ผม · หาง · ปีก</small></h3>
@@ -49,7 +82,7 @@
 
     <div class="steps">
       <!-- ขั้นที่ 1: ใส่สกิน -->
-      <section class="win" id="winSkin">
+      <section class="win" id="winSkin" data-tab="skin">
         <h2><span class="num"></span>เลือกสกิน</h2>
         <!-- ใช้ <label for> ให้มือถือเปิดตัวเลือกไฟล์เอง • ไม่ใส่ accept: กันไฟล์ .bbmodel เป็นสีเทา — ตรวจชนิดไฟล์ในโค้ดแทน -->
         <label class="drop" id="drop" for="fileIn">
@@ -65,7 +98,7 @@
       </section>
 
   <!-- ขั้นที่ 2: ตั้งค่าแพ็ก -->
-      <section class="win" id="winSet">
+      <section class="win" id="winSet" data-tab="build">
         <h2><span class="num"></span>ตั้งค่าแอดออน</h2>
         <div class="row">
           <div>
@@ -99,10 +132,19 @@
         <button class="btn ghost small" id="btnNew">เริ่มแพ็กใหม่แยกต่างหาก</button>
         <button class="btn ghost small" id="btnNewId">ขอไอดีแพ็กใหม่ (สกินอยู่ครบ)</button>
         <p class="note" id="newIdMsg">ใช้เมื่อแตะไฟล์แล้วเกมเปิดแต่ไม่มีข้อความนำเข้าขึ้นเลย • ไอเทมจะได้ไอดีใหม่ ของเก่าที่แจกในโลกไปแล้วต้องแจกใหม่</p>
+        <!-- v37: ไฟล์โปรเจกต์ — ย้ายงานข้ามเครื่อง (มือถือ ↔ iPad) หรือสำรองไว้ -->
+        <div class="projBox">
+          <h3>ไฟล์โปรเจกต์</h3>
+          <p class="note">เก็บงานทั้งหมด (สกิน ชุด โมเดล ค่าปรับ ไอดีแพ็ก) เป็นไฟล์เดียว เอาไปเปิดต่อในเครื่องอื่น แล้วสร้างแพ็กเดิมเวอร์ชันใหม่ได้</p>
+          <button class="btn ghost small" id="btnSaveProj">บันทึกเป็นไฟล์</button>
+          <label class="btn ghost small" for="projIn">เปิดไฟล์โปรเจกต์</label>
+          <input type="file" id="projIn" class="vh">
+          <div class="msg" id="projMsg"></div>
+        </div>
       </section>
 
       <!-- ขั้นที่ 3: สร้างไฟล์ -->
-      <section class="win" id="winBuild">
+      <section class="win" id="winBuild" data-tab="build">
         <h2><span class="num"></span>สร้างแอดออน</h2>
         <!-- ไอเทมที่จะได้ในเกม: ไอคอน + ชื่อ + คำสั่ง /give (ก๊อปได้) -->
         <div class="itemsBox hidden" id="itemsBox">
@@ -171,7 +213,7 @@
       </section>
 
       <!-- ขั้นที่ 4: รวมแอดออน (ไฟล์ .mcaddon ที่สร้างจากเว็บนี้หลายไฟล์ → แพ็กเดียว) -->
-      <section class="win" id="winMerge">
+      <section class="win" id="winMerge" data-tab="merge">
         <h2><span class="num"></span>รวมแอดออน</h2>
         <p class="note">รวมไฟล์ <code>.mcaddon</code> ที่สร้างจากเว็บนี้หลายไฟล์ให้เป็นแพ็กเดียว • ไอดีไอเทมเดิมครบทุกชิ้น ของที่แจกในโลกไปแล้วไม่หาย</p>
         <!-- ไม่ใส่ accept: มือถือบางรุ่นทำไฟล์ .mcaddon เป็นสีเทา — ตรวจชนิดไฟล์ในโค้ดแทน -->
@@ -196,5 +238,12 @@
 
   <!-- ปุ่มสร้างลอยล่างจอ (มือถือ) -->
   <div class="stickyBuild" id="stickyBuild"><button class="btn" id="stickyBtn" type="button">สร้างแอดออน <span id="stickyCount"></span></button></div>
+  <!-- v37: แถบเมนูล่างจอ (มือถือ) — แสดงทีละหมวด ไม่ต้องเลื่อนยาว • จอกว้างไม่แสดง เห็นทุกหมวดเหมือนเดิม -->
+  <nav class="tabbar" id="tabbar" aria-label="เมนูหลัก">
+    <button type="button" data-go="skin" aria-label="สกิน"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3 4 6v5h3v10h10V11h3V6l-4-3c-.5 1.7-2 3-4 3S8.5 4.7 8 3Z"/></svg><span>สกิน</span><b class="tabN" id="tabN"></b></button>
+    <button type="button" data-go="view" aria-label="ดูตัว"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Zm0 2.3 5.8 3.2L12 11.7 6.2 8.5 12 5.3Z"/></svg><span>ดูตัว</span></button>
+    <button type="button" data-go="build" aria-label="สร้าง"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11.2l-4-4-1.4 1.4L12 17l5.4-5.4-1.4-1.4-4 4V3h-2ZM5 19v2h14v-2H5Z"/></svg><span>สร้าง</span></button>
+    <button type="button" data-go="merge" aria-label="รวม"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm12 0h2v3h3v2h-3v3h-2v-3h-3v-2h3v-3Z"/></svg><span>รวม</span></button>
+  </nav>
   <footer><span class="mark">ISEKAI</span><span>ทุกอย่างทำในเครื่องคุณเอง ไม่มีการอัปโหลดสกินไปที่ไหน</span></footer>
 </div>

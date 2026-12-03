@@ -11,7 +11,7 @@ css = (src / 'extra.css').read_text() + (src / 'logo.css').read_text() + (src / 
 app = (src / 'app_stage.js').read_text()
 INIT = "loadLocal();\nif(state.skins.length) state.selected = 0;\nrender();\n"
 assert app.rstrip().endswith('render();')
-app = app[:app.rindex('loadLocal();')]
+app = app[:app.rindex('loadLocal();')] + (src / 'opts.js').read_text()   # v38: ตัวเลือกของสกิน (ก่อนเริ่มทำงาน)
 # v22: ตัดระบบฟังชั่นสกินออก (เก็บไว้ใน src/_archive_fx/) เหลือแค่สกินเปล่า
 js = app + (src / 'logo.js').read_text() + (src / 'layout.js').read_text() + "\n// ---------- เริ่มทำงาน ----------\n" + INIT
 page = head + css + '</style>\n' + body + '<script>\n' + js + '</script>\n</body>\n</html>\n'

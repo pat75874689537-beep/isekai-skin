@@ -170,3 +170,69 @@
   .mergeRow small{display:block;opacity:.75;font-size:12px;overflow-wrap:anywhere}
   .mergeRow .x{flex:0 0 auto}
   #winMerge label[for=mergeIn]{display:inline-block;margin:6px 0}
+  /* v37: ไฟล์โปรเจกต์ */
+  .projBox{margin-top:16px;padding-top:12px;border-top:1px solid rgba(0,240,255,.18)}
+  .projBox h3{margin:0 0 4px;font-size:15px;color:#f3e600}
+  .projBox .btn{margin:4px 6px 4px 0;display:inline-block}
+  .poseSel{width:auto;max-width:130px;font-size:13px;padding:6px 8px;margin:0}
+  /* v37: เมนูล่างจอ (มือถือ) */
+  .tabbar{display:none}
+  @media(max-width:899px){
+    body.tabbed [data-tab]:not(.tabOn){display:none!important}
+    /* สลับแท็บแล้วต้องเห็นทันที: ตัดดีเลย์แอนิเมชันเปิดหน้าออก เหลือแค่เฟดสั้นๆ */
+    body.tabbed .steps > .win.tabOn,body.tabbed .stageCol.tabOn,body.tabbed .hero.tabOn{animation:fade .22s ease both!important;animation-delay:0s!important}
+    body.tabbed{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+    body.tabbed.hasSticky{padding-bottom:calc(136px + env(safe-area-inset-bottom))}
+    body.tabbed .stickyBuild{bottom:calc(60px + env(safe-area-inset-bottom));padding-bottom:10px}
+    .tabbar{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:60;
+      background:#080a1c;border-top:1px solid rgba(0,240,255,.25);padding-bottom:env(safe-area-inset-bottom)}
+    .tabbar button{position:relative;appearance:none;background:none;border:0;color:#8f97b8;min-height:60px;padding:6px 2px 4px;
+      display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:inherit;font-size:12px;cursor:pointer}
+    .tabbar svg{width:24px;height:24px;fill:currentColor}
+    .tabbar button.on{color:#f3e600}
+    .tabbar button.on::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;background:#f3e600}
+    .tabbar button:focus-visible{outline:2px solid #00f0ff;outline-offset:-4px}
+    .tabN{position:absolute;top:6px;left:calc(50% + 8px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#ff2bd6;color:#fff;font-size:11px;line-height:18px;font-weight:700}
+    .tabN:empty{display:none}
+    body.tabbed .stageCol.empty{display:block}
+  }
+  /* v37: แก้ลาย */
+  .editBox{margin-top:14px;padding:14px 14px 16px;background:rgba(10,14,40,.92);border:1px solid rgba(243,230,0,.35)}
+  .edHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .edHead h3{margin:0;font-size:18px;color:#f3e600}
+  .edHead small{font-size:13px;color:#c9d2ff;font-weight:400;margin-left:6px}
+  .edPos{font-size:12px;color:#00f0ff;font-variant-numeric:tabular-nums}
+  .edTools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 0}
+  .edT{width:44px;height:44px;display:grid;place-items:center;background:rgba(255,255,255,.04);border:1px solid rgba(0,240,255,.25);color:#c9d2ff;cursor:pointer}
+  .edT svg{width:22px;height:22px;fill:currentColor}
+  .edT.on{background:#f3e600;color:#0a0c1e;border-color:#f3e600}
+  .edT:focus-visible,#edColor:focus-visible{outline:2px solid #00f0ff;outline-offset:2px}
+  #edColor{width:44px;height:44px;padding:2px;border:1px solid rgba(0,240,255,.25);background:none;cursor:pointer}
+  #edSize{width:auto;margin:0;height:44px}
+  .edZoom{min-width:38px;text-align:center;font-size:13px;color:#c9d2ff;font-variant-numeric:tabular-nums}
+  .edWrap{margin-top:10px;max-height:min(62vh,560px);overflow:auto;background:
+    repeating-conic-gradient(#1b1f3a 0 25%,#141830 0 50%) 0 0/16px 16px;border:1px solid rgba(0,240,255,.2);-webkit-overflow-scrolling:touch}
+  .edStage{position:relative}
+  #edCanvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none}
+  .edGrid{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,rgba(255,255,255,.12) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.12) 1px,transparent 1px)}
+  .edActs{display:flex;gap:8px;margin-top:10px}
+  .edActs .btn{flex:1}
+  /* v38: เรืองแสงในตัวแก้ลาย + แผงตัวเลือก */
+  .edGlowOv{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;pointer-events:none;opacity:.62;mix-blend-mode:screen}
+  .editBox.glowing{border-color:#f3e600;box-shadow:0 0 0 1px rgba(243,230,0,.4),0 0 22px rgba(243,230,0,.18)}
+  .editBox.glowing #edCanvas{filter:brightness(.55)}
+  .edGlowChk{color:#f3e600}
+  .optBox{margin-top:14px;padding:14px 14px 16px;background:rgba(10,14,40,.92);border:1px solid rgba(0,240,255,.35)}
+  .optBox .edHead{align-items:center}
+  .optBox .x{position:static}
+  .optSec{border-top:1px solid rgba(0,240,255,.16);padding:10px 0 4px}
+  .optSec:first-child{border-top:0}
+  .optSec > summary{cursor:pointer;font-weight:700;color:#fff;padding:6px 0;min-height:32px;list-style-position:inside}
+  .optSec > summary:focus-visible{outline:2px solid #00f0ff;outline-offset:2px}
+  .optSec select{width:100%;margin:6px 0 10px}
+  .optPiece{padding:8px 0;border-bottom:1px dashed rgba(201,210,255,.12)}
+  .optPiece:last-child{border-bottom:0}
+  .optPiece .pcName{margin:0 0 4px}
+  .optActs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+  .optTip{margin-top:4px;font-size:13px;color:#f3e600}
+  .optTip:empty{display:none}
